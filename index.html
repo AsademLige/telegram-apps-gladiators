@@ -1559,14 +1559,29 @@
       }
     }
 
+    // Без потолка ожидания висящий fetch навсегда выключает кнопку «НА АРЕНУ!»:
+    // startArenaBattle отключает её на клик и включает только в finally.
+    const API_TIMEOUT_MS = 20000;
+
     async function apiRequest(path, options = {}) {
       if (DEBUG_MODE) throw new Error('API is disabled in debug mode');
       if (!initData) throw new Error('Откройте игру внутри Telegram WebApp: initData отсутствует. Для автономного теста добавьте ?debug=1.');
 
-      const response = await fetch(`${window.API_URL}${path}`, {
-        ...options,
-        headers: { 'Content-Type': 'application/json', 'X-Init-Data': initData, ...(options.headers || {}) }
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+      let response;
+      try {
+        response = await fetch(`${window.API_URL}${path}`, {
+          ...options,
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-Init-Data': initData, ...(options.headers || {}) }
+        });
+      } catch (error) {
+        if (error && error.name === 'AbortError') throw new Error(`Запрос не успел за ${API_TIMEOUT_MS / 1000} с`);
+        throw error;
+      } finally {
+        clearTimeout(timer);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         const detail = typeof payload.detail === 'string' ? payload.detail : (payload.detail?.message || `HTTP ${response.status}`);
